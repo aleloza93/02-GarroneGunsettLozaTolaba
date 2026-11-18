@@ -5,6 +5,8 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.tuti.daos.common.exception.RecursoNoEncontradoException;
+import com.tuti.daos.common.exception.ConflictoNegocioException;
+import com.tuti.daos.utilidades.EstadoFactura;
 import com.tuti.daos.entities.Factura;
 import com.tuti.daos.repository.FacturaPagoRepository;
 import com.tuti.daos.service.FacturaPagoService;
@@ -22,14 +24,25 @@ public class FacturaPagoServiceImpl implements FacturaPagoService {
 
     @Override
     public Factura obtenerParaPago(Long id) {
-        return repository.buscarParaActualizar(id)
+        Factura factura = repository.buscarParaActualizar(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe la factura " + id + "."));
+        verificarPagable(factura);
+        return factura;
     }
 
     @Override
     public void marcarPagada(Factura factura) {
-        //factura.marcarPagada();
+        verificarPagable(factura);
+        factura.setEstado(EstadoFactura.PAGADA);
         // flush manda el cambio a la base; si despues falla algo, todavia se puede deshacer.
         repository.flush();
+    }
+
+    private void verificarPagable(Factura factura) {
+        // VENCIDA tambien se admite por compatibilidad con datos anteriores.
+        if (factura.getEstado() != EstadoFactura.PENDIENTE
+                && factura.getEstado() != EstadoFactura.VENCIDA) {
+            throw new ConflictoNegocioException("La factura debe estar pendiente o vencida.");
+        }
     }
 }

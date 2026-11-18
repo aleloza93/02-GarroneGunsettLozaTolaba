@@ -2,15 +2,15 @@
 package com.tuti.daos.service.impl;
 
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.format.DateTimeParseException;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import org.springframework.context.annotation.Lazy;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
+import com.tuti.daos.common.exception.DatosInvalidosException;
 import com.tuti.daos.common.exception.RecursoNoEncontradoException;
 
 import com.tuti.daos.common.exception.ConflictoNegocioException;
@@ -26,53 +26,55 @@ import com.tuti.daos.service.PagoService;
 import com.tuti.daos.utilidades.EstadoContrato;
 import com.tuti.daos.utilidades.EstadoFactura;
 
-
 @Service
 public class FacturaServiceImpl implements FacturaService {
 
     private final FacturaRepository facturaRepository;
     private final ContratoService contratoService;
     private final PagoService pagoService;
+    private final Clock clock;
 
     public FacturaServiceImpl(FacturaRepository facturaRepository,
                               ContratoService contratoService,
-                              @Lazy PagoService pagoService) {
+                              PagoService pagoService, Clock clock) {
         this.facturaRepository = facturaRepository;
         this.contratoService = contratoService;
         this.pagoService = pagoService;
+        this.clock = clock;
     }
 
     @Override
     @Transactional
     public FacturaResponse emitir(FacturaRequest req) {
-        Contrato contrato = contratoService.buscarPorId(req.getContratoId());
+        // El bloqueo del contrato evita emitir dos mensuales iguales al mismo tiempo.
+        Contrato contrato = contratoService.obtenerParaFacturar(req.getContratoId());
 
         if (contrato.isEliminado() || contrato.getEstado() != EstadoContrato.ACTIVO) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "El contrato debe estar activo");
+            throw new ConflictoNegocioException("El contrato debe estar activo");
         }
 
-        YearMonth periodo = YearMonth.parse(req.getPeriodo());
+        YearMonth periodo = validarPeriodo(req.getPeriodo());
         LocalDate finContrato = contrato.getFechaInicio()
                 .plusMonths(contrato.getDuracionMeses()).minusDays(1);
         if (periodo.atDay(1).isAfter(finContrato)
                 || periodo.atEndOfMonth().isBefore(contrato.getFechaInicio())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new DatosInvalidosException(
                     "El período no tiene ningún día dentro de la vigencia del contrato");
         }
 
         boolean mensual = req.getImporte() == null;
         if (mensual && facturaRepository.existsByContratoIdAndPeriodoAndMensualTrueAndEstadoNot(
                 req.getContratoId(), req.getPeriodo(), EstadoFactura.ANULADA)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw new ConflictoNegocioException(
                     "Ya existe una facturación mensual no anulada para ese contrato y período");
         }
 
         LocalDate vencimiento = req.getFechaVencimiento() != null
                 ? req.getFechaVencimiento()
                 : periodo.atDay(Math.min(contrato.getDiaVencimiento(), periodo.lengthOfMonth()));
-        LocalDate emision = req.getFechaEmision() != null ? req.getFechaEmision() : LocalDate.now();
+        LocalDate emision = req.getFechaEmision() != null ? req.getFechaEmision() : LocalDate.now(clock);
         if (emision.isAfter(vencimiento)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            throw new DatosInvalidosException(
                     "La fecha de emisión no puede ser posterior al vencimiento");
         }
 
@@ -98,6 +100,8 @@ public class FacturaServiceImpl implements FacturaService {
     @Override
     @Transactional(readOnly = true)
     public List<FacturaResponse> listar(Long contratoId, String periodo, EstadoFactura estado) {
+        if (contratoId != null) validarId(contratoId);
+        if (periodo != null) validarPeriodo(periodo);
         EstadoFactura estadoBd = estado;
         Boolean vencidas = null;
         if (estado == EstadoFactura.PENDIENTE) {
@@ -106,17 +110,20 @@ public class FacturaServiceImpl implements FacturaService {
             estadoBd = EstadoFactura.PENDIENTE;
             vencidas = true;
         }
-        return facturaRepository.buscar(contratoId, periodo, estadoBd, vencidas, LocalDate.now())
+        return facturaRepository.buscar(contratoId, periodo, estadoBd, vencidas, LocalDate.now(clock))
                 .stream().map(this::toResponse).collect(Collectors.toList());
     }
 
     @Override
     @Transactional
     public FacturaResponse anular(Long id) {
-        Factura factura = buscarOFallar(id);
+        validarId(id);
+        // Pagar y anular bloquean la misma fila hasta terminar su transaccion.
+        Factura factura = facturaRepository.buscarParaActualizar(id).orElseThrow(() ->
+                new RecursoNoEncontradoException("La factura " + id + " no existe"));
         EstadoFactura actual = estadoEfectivo(factura);
         if (actual != EstadoFactura.PENDIENTE && actual != EstadoFactura.VENCIDA) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
+            throw new ConflictoNegocioException(
                     "Solo se pueden anular facturas pendientes o vencidas (estado actual: " + actual + ")");
         }
         factura.setEstado(EstadoFactura.ANULADA);
@@ -124,12 +131,13 @@ public class FacturaServiceImpl implements FacturaService {
     }
 
     private Factura buscarOFallar(Long id) {
+        validarId(id);
         return facturaRepository.findById(id).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "La factura " + id + " no existe"));
+                new RecursoNoEncontradoException("La factura " + id + " no existe"));
     }
 
     private EstadoFactura estadoEfectivo(Factura f) {
-        if (f.getEstado() == EstadoFactura.PENDIENTE && LocalDate.now().isAfter(f.getFechaVencimiento())) {
+        if (f.getEstado() == EstadoFactura.PENDIENTE && LocalDate.now(clock).isAfter(f.getFechaVencimiento())) {
             return EstadoFactura.VENCIDA;
         }
         return f.getEstado();
@@ -148,31 +156,20 @@ public class FacturaServiceImpl implements FacturaService {
                 f.getFechaEmision(), f.getFechaVencimiento(), f.getImporte(), estado, f.isMensual(), pagoId);
     }
     
-    @Override
-    public Factura obtenerParaPago(Long id) {
-        Factura factura = facturaRepository.buscarParaActualizar(id)
-                .orElseThrow(() -> new RecursoNoEncontradoException("No existe la factura " + id + "."));
-        // Pendiente y vencida se guardan igual como PENDIENTE; cualquier otro estado no admite pago.
-        if (factura.getEstado() != EstadoFactura.PENDIENTE) {
-            throw new ConflictoNegocioException(
-                    "No se puede registrar un pago: la factura está " + factura.getEstado() + ".");
+    private void validarId(Long id) {
+        if (id == null || id <= 0) {
+            throw new DatosInvalidosException("El identificador debe ser positivo.");
         }
-        return factura;
     }
 
-    @Override
-    public void marcarPagada(Factura factura) {
-        factura.setEstado(EstadoFactura.PAGADA);
-        // flush manda el cambio a la base; si después falla algo, todavía se puede deshacer.
-        facturaRepository.flush();
-    }
-    
-    @Override
-	public void validarPagable(Factura factura) {
-        EstadoFactura actual = estadoEfectivo(factura);
-        if (actual != EstadoFactura.PENDIENTE && actual != EstadoFactura.VENCIDA) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "No se puede registrar un pago: la factura está " + actual);
+    private YearMonth validarPeriodo(String periodo) {
+        try {
+            if (periodo == null || !periodo.matches("\\d{4}-(0[1-9]|1[0-2])")) {
+                throw new DatosInvalidosException("El periodo debe tener formato AAAA-MM.");
+            }
+            return YearMonth.parse(periodo);
+        } catch (DateTimeParseException e) {
+            throw new DatosInvalidosException("El periodo debe tener formato AAAA-MM.");
         }
     }
 }

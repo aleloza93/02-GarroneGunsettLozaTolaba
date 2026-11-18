@@ -7,4 +7,5 @@ public interface ContratoService {
     ContratoResponse consultar(Long id);
     
     Contrato buscarPorId(Long id);
+    Contrato obtenerParaFacturar(Long id);
 }

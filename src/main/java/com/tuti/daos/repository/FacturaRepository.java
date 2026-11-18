@@ -25,10 +25,14 @@ public interface FacturaRepository extends JpaRepository<Factura, Long> {
         SELECT f FROM Factura f
         WHERE (:contratoId IS NULL OR f.contrato.id = :contratoId)
           AND (:periodo IS NULL OR f.periodo = :periodo)
-          AND (:estado IS NULL OR f.estado = :estado)
+          AND (:estado IS NULL OR f.estado = :estado
+               OR (:estado = com.tuti.daos.utilidades.EstadoFactura.PENDIENTE
+                   AND f.estado = com.tuti.daos.utilidades.EstadoFactura.VENCIDA))
           AND (:vencidas IS NULL
-               OR (:vencidas = TRUE  AND f.fechaVencimiento <  :hoy)
-               OR (:vencidas = FALSE AND f.fechaVencimiento >= :hoy))
+               OR (:vencidas = TRUE AND (f.fechaVencimiento < :hoy
+                   OR f.estado = com.tuti.daos.utilidades.EstadoFactura.VENCIDA))
+               OR (:vencidas = FALSE AND f.fechaVencimiento >= :hoy
+                   AND f.estado <> com.tuti.daos.utilidades.EstadoFactura.VENCIDA))
         ORDER BY f.id DESC
         """)
     List<Factura> buscar(@Param("contratoId") Long contratoId,
@@ -41,34 +45,3 @@ public interface FacturaRepository extends JpaRepository<Factura, Long> {
     @Query("SELECT f FROM Factura f WHERE f.id = :id")
     Optional<Factura> buscarParaActualizar(@Param("id") Long id);
 }
-
-
-/*
-public interface FacturaRepository extends JpaRepository<Factura, Long> {
-
-    // Listar todas las facturas ordenadas por ID.
-    List<Factura> findAllByOrderByIdAsc();
-
-    // Buscar facturas de un contrato.
-    List<Factura> findByContrato_IdOrderByIdAsc(Long contratoId);
-
-    // Buscar facturas de un período.
-    List<Factura> findByPeriodoOrderByIdAsc(YearMonth periodo);
-
-    // Buscar facturas por estado.
-    List<Factura> findByEstadoOrderByIdAsc(EstadoFactura estado);
-
-    // Verificar si ya existe una factura mensual no anulada
-    // para un contrato y período determinados.
-    boolean existsByContrato_IdAndPeriodoAndFacturacionMensualTrueAndEstadoNot(
-            Long contratoId,
-            YearMonth periodo,
-            EstadoFactura estado
-    );
-
-    // Recuperar una factura bloqueando su registro en la base de datos.
-    // Se utilizará durante el registro de un pago.
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT f FROM Factura f WHERE f.id = :id")
-    Optional<Factura> findByIdParaPago(@Param("id") Long id);
-}*/

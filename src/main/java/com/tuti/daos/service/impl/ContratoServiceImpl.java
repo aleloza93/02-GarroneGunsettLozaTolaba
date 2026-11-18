@@ -32,4 +32,11 @@ public class ContratoServiceImpl implements ContratoService {
         return repository.findById(id).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "El contrato " + id + " no existe"));
     }
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public Contrato obtenerParaFacturar(Long id) {
+        // La emision ya abrio una transaccion. Serializamos las facturas del contrato.
+        return repository.findByIdParaFacturar(id).orElseThrow(() ->
+                new RecursoNoEncontradoException("No existe el contrato " + id + "."));
+    }
 }

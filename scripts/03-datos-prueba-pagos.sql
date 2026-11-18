@@ -7,26 +7,26 @@ USE `02-GarroneGunsettLozaTolaba`;
 START TRANSACTION;
 
 INSERT INTO facturas
-    (id, contrato_id, periodo, tipo, concepto, fecha_emision, fecha_vencimiento, importe, estado, version)
-SELECT 9101, 9001, '2026-11', 'ADICIONAL', 'S02 pago exitoso y duplicado', '2026-11-01', '2026-11-10', 250000.00, 'PENDIENTE', 0
+    (id, contrato_id, periodo, mensual, concepto, fecha_emision, fecha_vencimiento, importe, estado)
+SELECT 9101, 9001, '2026-11', FALSE, 'S02 pago exitoso y duplicado', '2026-11-01', '2026-11-10', 250000.00, 'PENDIENTE'
 WHERE EXISTS (SELECT 1 FROM contratos WHERE id = 9001)
   AND NOT EXISTS (SELECT 1 FROM facturas WHERE id = 9101);
 
 INSERT INTO facturas
-    (id, contrato_id, periodo, tipo, concepto, fecha_emision, fecha_vencimiento, importe, estado, version)
-SELECT 9102, 9001, '2026-10', 'ADICIONAL', 'S02 vencida con interes', '2026-10-01', '2026-10-10', 250000.00, 'PENDIENTE', 0
+    (id, contrato_id, periodo, mensual, concepto, fecha_emision, fecha_vencimiento, importe, estado)
+SELECT 9102, 9001, '2026-10', FALSE, 'S02 vencida con interes', '2026-10-01', '2026-10-10', 250000.00, 'PENDIENTE'
 WHERE EXISTS (SELECT 1 FROM contratos WHERE id = 9001)
   AND NOT EXISTS (SELECT 1 FROM facturas WHERE id = 9102);
 
 INSERT INTO facturas
-    (id, contrato_id, periodo, tipo, concepto, fecha_emision, fecha_vencimiento, importe, estado, version)
-SELECT 9103, 9001, '2026-09', 'ADICIONAL', 'S02 anulada', '2026-09-01', '2026-09-10', 250000.00, 'ANULADA', 0
+    (id, contrato_id, periodo, mensual, concepto, fecha_emision, fecha_vencimiento, importe, estado)
+SELECT 9103, 9001, '2026-09', FALSE, 'S02 anulada', '2026-09-01', '2026-09-10', 250000.00, 'ANULADA'
 WHERE EXISTS (SELECT 1 FROM contratos WHERE id = 9001)
   AND NOT EXISTS (SELECT 1 FROM facturas WHERE id = 9103);
 
 INSERT INTO facturas
-    (id, contrato_id, periodo, tipo, concepto, fecha_emision, fecha_vencimiento, importe, estado, version)
-SELECT 9104, 9001, '2026-11', 'ADICIONAL', 'S02 rechazos sin escrituras', '2026-11-01', '2026-11-10', 250000.00, 'PENDIENTE', 0
+    (id, contrato_id, periodo, mensual, concepto, fecha_emision, fecha_vencimiento, importe, estado)
+SELECT 9104, 9001, '2026-11', FALSE, 'S02 rechazos sin escrituras', '2026-11-01', '2026-11-10', 250000.00, 'PENDIENTE'
 WHERE EXISTS (SELECT 1 FROM contratos WHERE id = 9001)
   AND NOT EXISTS (SELECT 1 FROM facturas WHERE id = 9104);
 

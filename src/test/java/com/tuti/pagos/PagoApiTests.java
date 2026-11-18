@@ -15,11 +15,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
+
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Bean;
+
 import org.springframework.context.annotation.Import;
-import org.springframework.context.annotation.Primary;
+
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -36,10 +36,10 @@ import com.tuti.daos.service.impl.FacturaPagoServiceImpl;
 import com.tuti.daos.service.impl.PagoServiceImpl;
 import com.tuti.daos.utilidades.MedioPago;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:pagos-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
+@SpringBootTest(classes = com.tuti.daos.Application.class, properties = "spring.datasource.url=jdbc:h2:mem:pagos-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@Import(PagoApiTests.RelojFijo.class)
+@Import(com.tuti.soporte.RelojPruebas.class)
 class PagoApiTests {
     // Solo para una instancia MySQL EFIMERA de pruebas, nunca la base del TP.
     // El modo habitual sigue usando H2. Ver docs/S02-PAGOS.md antes de activarlo.
@@ -59,16 +59,6 @@ class PagoApiTests {
     @Autowired PagoServiceImpl service;
     @MockitoSpyBean FacturaPagoServiceImpl facturas;
 
-    @TestConfiguration
-    static class RelojFijo {
-        @Bean
-        @Primary
-        Clock relojPrueba() {
-            return Clock.fixed(Instant.parse("2026-11-07T15:00:00Z"),
-                    ZoneId.of("America/Argentina/Buenos_Aires"));
-        }
-    }
-
     @BeforeEach
     void datos() {
         jdbc.update("DELETE FROM pagos");
@@ -80,14 +70,14 @@ class PagoApiTests {
                 VALUES (9001, '2026-01-01', 24, 250000.00, 10, 'ACTIVO', FALSE)
                 """);
         jdbc.update("""
-                INSERT INTO facturas (id, contrato_id, periodo, tipo, concepto,
-                    fecha_emision, fecha_vencimiento, importe, estado, version)
+                INSERT INTO facturas (id, contrato_id, periodo, mensual, concepto,
+                    fecha_emision, fecha_vencimiento, importe, estado)
                 VALUES
-                (9101, 9001, '2026-11', 'MENSUAL', 'Pendiente', '2026-11-01', '2026-11-10', 250000, 'PENDIENTE', 0),
-                (9102, 9001, '2026-10', 'MENSUAL', 'Vencida calculada', '2026-10-01', '2026-10-10', 250000, 'PENDIENTE', 0),
-                (9103, 9001, '2026-09', 'MENSUAL', 'Anulada', '2026-09-01', '2026-09-10', 250000, 'ANULADA', 0),
-                (9104, 9001, '2026-08', 'MENSUAL', 'Pagada', '2026-08-01', '2026-08-10', 250000, 'PAGADA', 0),
-                (9105, 9001, '2026-07', 'MENSUAL', 'Vencida persistida', '2026-07-01', '2026-07-10', 250000, 'VENCIDA', 0)
+                (9101, 9001, '2026-11', TRUE, 'Pendiente', '2026-11-01', '2026-11-10', 250000, 'PENDIENTE'),
+                (9102, 9001, '2026-10', TRUE, 'Vencida calculada', '2026-10-01', '2026-10-10', 250000, 'PENDIENTE'),
+                (9103, 9001, '2026-09', TRUE, 'Anulada', '2026-09-01', '2026-09-10', 250000, 'ANULADA'),
+                (9104, 9001, '2026-08', TRUE, 'Pagada', '2026-08-01', '2026-08-10', 250000, 'PAGADA'),
+                (9105, 9001, '2026-07', TRUE, 'Vencida persistida', '2026-07-01', '2026-07-10', 250000, 'VENCIDA')
                 """);
         jdbc.update("""
                 INSERT INTO pagos (id, factura_id, fecha_pago, medio_pago, importe_pagado, interes)
@@ -239,7 +229,7 @@ class PagoApiTests {
 
         assertThrows(IllegalStateException.class, () -> service.registrar(solicitud(9101)));
         assertSinPago(9101);
-        assertEquals(0L, jdbc.queryForObject("SELECT version FROM facturas WHERE id=9101", Long.class));
+        // El rollback se verifica por los datos de negocio, sin depender de una columna version.
     }
 
     @Test

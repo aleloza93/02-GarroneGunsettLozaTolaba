@@ -9,7 +9,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(classes = com.tuti.daos.Application.class, properties = "spring.datasource.url=jdbc:h2:mem:swagger-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class OpenApiTests {
@@ -27,7 +27,7 @@ class OpenApiTests {
                 .andExpect(jsonPath("$.paths['/pagos'].post.responses['409']").exists())
                 .andExpect(jsonPath("$.paths['/pagos/{id}'].get").exists())
                 .andExpect(jsonPath("$.paths['/contratos/{id}'].get").exists())
-                .andExpect(jsonPath("$.paths['/facturas/{id}']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/facturas/{id}'].get").exists())
                 .andExpect(jsonPath("$.components.schemas.RegistrarPagoRequest.properties.interes.description").exists())
                 .andExpect(jsonPath("$.paths['/pagos'].get.parameters[0].name").value("facturaId"))
                 .andExpect(jsonPath("$.paths['/pagos'].get.parameters[0].required").value(false));

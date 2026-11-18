@@ -5,10 +5,10 @@ import java.time.LocalDate;
 
 import jakarta.validation.constraints.*;
 
-
 public class FacturaRequest {
 
     @NotNull
+    @Positive
     private Long contratoId;
 
     @NotBlank
@@ -22,6 +22,7 @@ public class FacturaRequest {
     private LocalDate fechaVencimiento;
 
     @Positive
+    @Digits(integer = 10, fraction = 2)
     private BigDecimal importe;
 
 	public Long getContratoId() {

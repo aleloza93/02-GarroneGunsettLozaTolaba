@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(classes = com.tuti.daos.Application.class, properties = "spring.datasource.url=jdbc:h2:mem:contratos-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class ContratoApiTests {
@@ -70,4 +70,3 @@ class ContratoApiTests {
                 .andExpect(jsonPath("$.fechaFin").value("2026-02-27"));
     }
 }
-

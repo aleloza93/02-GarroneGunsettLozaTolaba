@@ -30,7 +30,7 @@ import com.tuti.daos.utilidades.CategoriaIncidente;
 import com.tuti.daos.utilidades.EstadoIncidente;
 import com.tuti.daos.utilidades.PrioridadIncidente;
 
-@SpringBootTest(classes = Application.class)
+@SpringBootTest(classes = Application.class, properties = "spring.datasource.url=jdbc:h2:mem:informes-test;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class InformeResolucionApiTests {

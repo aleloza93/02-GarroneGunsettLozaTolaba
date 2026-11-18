@@ -1,129 +1,56 @@
-# S02 - Pagos: implementación de Alejandro
+# S02 - Pagos e integración con S01 Facturas
 
-## Estado al 7 de noviembre de 2026
+Estado al 17/11/2026. S01 corresponde a Javier y S02 a Alejandro.
 
-Implementado en la rama Alejandro, con la base remota incorporada.
-No incluye los endpoints de Facturas ni reemplaza el trabajo de Javier.
+## Operaciones
 
-### Operaciones disponibles
+- POST /facturas: emitir una mensual (importe omitido) o adicional (importe informado).
+- GET /facturas y GET /facturas/{id}: consultar, filtrar y navegar hacia contrato/pago.
+- PATCH /facturas/{id}/estado: solamente permite anular; PAGADA se establece por un pago.
+- POST /pagos: registrar un pago completo, sin pagos parciales.
+- GET /pagos/{id} y GET /pagos?facturaId=...: consultar pagos.
 
-| Método y ruta | Resultado |
-| --- | --- |
-| POST /pagos | 201, pago creado, Location y enlaces self/factura |
-| GET /pagos/{id} | 200, pago con sus enlaces; 404 si no existe |
-| GET /pagos | 200, listado ordenado por ID |
-| GET /pagos?facturaId=9101 | 200, solo el pago de esa factura |
-| GET /pagos?facturaId=999999 | 200, colección vacía si no hay pago |
+## Modelo y reglas compartidas
 
-No se exponen modificación ni eliminación de pagos.
+Se conserva la entidad de Javier: periodo String AAAA-MM, mensual boolean, importe DECIMAL(12,2). El JSON de emisión usa FacturaRequest; no se utiliza el DTO antiguo EmitirFacturaRequest. Importe informado debe ser positivo, con hasta dos decimales y dentro del tamaño de la columna.
 
-### Reglas implementadas
+No se agrega version solo para satisfacer un test anterior. Las pruebas de rollback verifican el estado y la ausencia del pago, que son las garantías de negocio.
 
-- Validaciones de campos obligatorios, IDs positivos, medio de pago y decimales.
-- Interés obligatorio, no negativo; importe pagado positivo.
-- Fecha omitida: fecha actual según el Clock del proyecto.
-- Fecha de pago entre la emisión de la factura y hoy, inclusive.
-- Factura existente y pendiente o vencida; no se pagan anuladas ni pagadas.
-- Importe pagado exactamente igual al importe base más interés.
-- No se calcula automáticamente el interés ni se modifica el importe base.
-- Pago y cambio de estado guardados en una misma transacción.
-- Bloqueo de la factura para serializar registros simultáneos.
-- Restricción UNIQUE sobre factura_id en pagos, también en la base.
-- No se exige contrato activo al pagar una factura ya emitida.
+Una factura nueva se guarda PENDIENTE. VENCIDA se calcula por fecha tanto en consultas como en filtros. Se siguen admitiendo y mostrando correctamente datos anteriores con VENCIDA persistida. Facturas y Pagos usan el Clock configurado en FechaConfig.
 
-Datos inválidos devuelven 400, recursos inexistentes 404 y conflictos de
-negocio 409. Los listados vacíos incluyen explícitamente _embedded.pagos: [].
+FacturaPagoService es el único punto de conexión que utiliza Pagos para obtener una factura bloqueada, verificar que admita pago y marcarla PAGADA. Ambas operaciones participan en la transacción abierta por PagoService: si falla cualquier escritura, se revierten pago y cambio de estado.
 
-## Archivos principales
+Se mantiene UNIQUE(pagos.factura_id). La fecha de pago debe estar entre emisión y hoy, el interés es obligatorio incluso si vale cero, y el total debe coincidir con importe base más interés. Pagar no exige que el contrato continúe activo.
 
-- pagos/controller/PagoController: operaciones HTTP y enlaces.
-- pagos/service/PagoService: reglas y transacción completa.
-- pagos/model/Pago: tabla pagos y relación única con factura.
-- pagos/repository/PagoRepository: persistencia y filtro.
-- pagos/dto: entrada y respuesta.
-- common/exception/DatosInvalidosException: errores de fechas/IDs.
+La anulación bloquea la misma fila que el pago. La emisión bloquea el contrato antes de comprobar si ya tiene mensual no anulada en el período. Así dos operaciones simultáneas no saltean las comprobaciones.
 
-Todos los paquetes están bajo src/main/java/com/tuti.
+## Pruebas automáticas
 
-## Soporte compartido agregado para poder avanzar
+Requieren Java 21 o superior y el wrapper Maven del proyecto. No cambian las versiones declaradas en pom.xml.
 
-Como S01 aún no está implementado en el repositorio, se incorporó el modelo
-Factura acordado: contrato, período, tipo, concepto, emisión, vencimiento,
-importe, estado y versión. PeriodoConverter persiste YearMonth como AAAA-MM.
+```powershell
+.\mvnw.cmd test
+```
 
-FacturaPagoRepository y FacturaPagoService son el acceso interno usado por S02:
-- obtenerParaPago(id) obtiene la factura con PESSIMISTIC_WRITE.
-- marcarPagada(factura) actualiza el estado y hace flush.
-- Ambas operaciones exigen una transacción existente (MANDATORY).
-- PagoService abre esa transacción, guarda el pago y llama a marcarPagada.
+El perfil test utiliza H2 en memoria y crea/elimina las tablas. Cada suite tiene su propia base. El reloj común de Facturas y Pagos queda fijado en 07/11/2026 para no depender del día de ejecución. No se conectan a MySQL de desarrollo.
 
-Se conservó sin cambios el archivo facturaRepository.java que subió Javier.
-Al integrar S01, podemos consolidar el repositorio sin duplicar el modelo ni
-crear otra tabla. No se implementó emisión, anulación ni consulta REST de S01.
+Se cubren: entradas inválidas, fechas, importes, intereses, enlaces, factura anulada/pagada, duplicados, rollback, pagos concurrentes, emisión mensual concurrente, pago contra anulación concurrente, emisión/consulta/pago integrados y filtros de vencimiento.
 
-Factura.estadoEn(fecha) centraliza el estado efectivo: pagada/anulada se
-conservan; en las otras, se compara la fecha con el vencimiento. S01 debe usar
-el mismo criterio en respuestas y filtros.
+### MySQL temporal
 
-### Pendientes con Javier
+Para verificar los bloqueos de InnoDB se puede usar EXCLUSIVAMENTE una instancia descartable en 127.0.0.1:13307, con base hogarya_s02_test, usuario root sin contraseña y sin datos de desarrollo. Debe estar creada antes de lanzar:
 
-1. Adoptar o integrar la entidad Factura compartida.
-2. Completar la emisión y sus validaciones en S01.
-3. Utilizar el mismo bloqueo de fila al anular; no actualizar estado por SQL
-   directo ni sin control concurrente desde S01.
-4. No permitir PAGADA a través de PATCH; solo mediante S02.
-5. Implementar GET /facturas/{id}, incluyendo el enlace al pago cuando exista.
-6. Probar el recorrido completo de emisión, pago y navegación HATEOAS.
-7. Probar el pago simultáneo con una anulación real de S01.
+```powershell
+.\mvnw.cmd "-Ds02.mysql=true" "-Dtest=PagoApiTests,FacturaApiTests" test
+```
 
-**El enlace factura de las respuestas de S02 está generado, pero su destino
-todavía no funciona porque falta el controlador de S01.** Los casos de S02
-verifican el enlace, no presentan el recorrido integrado como terminado.
+Estas pruebas usan create-drop y borran tablas/datos: nunca cambiar su destino por la base del TP. Al terminar hay que apagar la instancia temporal. La prueba realizada el 17/11/2026 usó MySQL 8.4.13 en un directorio de trabajo separado.
 
-## Cómo probar en Spring Tools y MySQL
+## Pruebas manuales
 
-### Swagger UI (agregado el 8 de noviembre)
+El script scripts/03-datos-prueba-pagos.sql se adaptó al campo mensual. No borra pagos existentes; revisar los IDs reservados antes de usarlo en una instalación compartida. La colección pruebas/S02-Pagos.postman_collection.json conserva los casos del módulo.
 
-Se incorporó SpringDoc 3.2.0, compatible con Spring Boot 4.1.x según la
-[matriz oficial](https://springdoc.org/#what-is-the-compatibility-matrix-of-springdoc-openapi-with-spring-boot).
-En STS: refrescar con F5, Maven > Update Project y reiniciar la aplicación.
-
-- Interfaz: http://localhost:8080/swagger-ui.html
-- Especificación JSON: http://localhost:8080/v3/api-docs
-- Secciones actuales: Pagos y Contratos. No se documentan como disponibles
-  los endpoints de Facturas que todavía faltan implementar.
-- Primero probar GET /pagos/1 o GET /contratos/9001 con Try it out > Execute.
-- Un POST desde Swagger guarda datos reales. La factura 9101 ya pagada
-  devuelve 409; no borrar el pago para repetir el ejemplo.
-- El ejemplo del alta usa 9102 con interés: solo funcionará si esa factura
-  existe y todavía no tiene pago.
-
-Las anotaciones explican las operaciones; no reemplazan las validaciones,
-las pruebas automáticas ni los casos reproducibles de Postman.
-
-1. Estar en la rama Alejandro y actualizar/refrescar el proyecto.
-2. Reiniciar la aplicación con las variables DB_USER, DB_PASSWORD y DB_URL ya
-   configuradas. Hibernate agregará facturas y pagos; no usar create-drop en
-   la base del TP.
-3. Ejecutar scripts/02-datos-contratos.sql si aún no están los contratos.
-4. Revisar y ejecutar scripts/03-datos-prueba-pagos.sql.
-5. Importar pruebas/S02-Pagos.postman_collection.json en Postman.
-6. Dejar baseUrl=http://localhost:8080 y ejecutar los casos en orden.
-
-El script usa IDs reservados 9101 a 9104 y no sobrescribe datos ni borra pagos.
-Las facturas son fixtures ADICIONAL: no simulan que S01 haya emitido facturas.
-La fecha del servidor debe ser 2026-11-01 o posterior para los casos exitosos.
-
-La colección guarda automáticamente el ID del primer pago en pagoId.
-Los casos 01 a 06 cubren los seis requisitos mínimos por integrante.
-Los demás prueban parcial, anulada, fecha inválida, interés y ausencia de pagos
-parciales. Cada caso incluye preparación, resultado esperado y aserciones HTTP.
-
-**Repetición:** luego de pagar las facturas 9101 y 9102, volver a ejecutar el
-script no las reinicia. Un nuevo POST debe devolver 409. Para repetir los casos
-de alta desde cero, usar una base de pruebas nueva o nuevos IDs de fixtures;
-no borrar pagos en la base compartida. Las pruebas automáticas sí recrean sus
-datos exclusivamente en su base aislada.
+Para verificar S01-S02 desde Swagger: emitir una factura con fechas válidas, consultar su ID, registrar el pago y volver a consultar. Debe quedar PAGADA con enlace al pago. Un segundo pago y una anulación deben devolver 409. Los casos automatizados no necesitan ejecutar scripts SQL manuales.
 
 ### Verificación en MySQL tras ejecutar Postman
 
@@ -146,55 +73,11 @@ Resultado esperado:
   de la fecha al consultar por S01.
 - Tabla pagos: restricción única sobre factura_id.
 
-## Pruebas automáticas
+Para repetir manualmente los casos de la colección, primero iniciar la aplicación con la configuración local, revisar los contratos e IDs reservados y ejecutar 02-datos-contratos.sql y 03-datos-prueba-pagos.sql en el entorno destinado a esas pruebas. Importar la colección y ejecutar en orden con baseUrl=http://localhost:8080. Un POST desde Swagger o Postman guarda datos reales. Reejecutar el script no reinicia pagos existentes: para repetir altas desde cero se utiliza una base de prueba nueva.
 
-Verificación realizada el 7 de noviembre de 2026:
+## Resultado de la validación del 17/11/2026
 
-- Compilación y empaquetado correctos; 49 pruebas aprobadas en la suite completa.
-- Las 35 pruebas de Pagos también aprobadas contra MySQL 8.4.13 aislado,
-  incluyendo concurrencia, restricción única y rollback.
-- Los tres scripts SQL ejecutados en esa instancia temporal.
-- Las 13 solicitudes de la colección ejecutadas por HTTP contra el JAR:
-  todos los códigos esperados y verificaciones de datos resultaron correctos.
-  Se ejecutaron desde un verificador local, no desde la interfaz de Postman.
-- Comprobados en SQL los estados, importes y ausencia de pagos para los rechazos.
-- No se modificó la base habitual del TP. Los procesos de prueba se detuvieron.
-
-La verificación usó el JDK 25 incluido en STS para compilar con release 21.
-Al iniciar el JAR, ese JDK presentó un problema de sockets locales con la ruta
-temporal abreviada de Windows. Se pudo ejecutar indicando temporalmente
-`-Djdk.net.unixdomain.tmpdir=C:/ws/daos/02-GarroneGunsettLozaTolaba/target`.
-Esto fue una opción del proceso de prueba: no se cambió Java 21 en el proyecto
-ni se modificaron las configuraciones de ejecución de STS.
-
-```powershell
-.\mvnw.cmd test
-```
-
-Por defecto usan H2 temporal y un reloj fijo para los casos de Pagos. No leen
-credenciales de STS ni se conectan a la base MySQL del TP.
-
-PagoApiTests cubre altas, consultas, filtros, validaciones, enlaces, duplicados,
-restricción en base de datos, dos pagos simultáneos y rollback inducido después
-de hacer flush de las dos escrituras. El fallo inducido existe solo en pruebas;
-no hay un endpoint de fallos en producción.
-
-### Repetir S02 en MySQL aislado (opcional)
-
-Se puede ejecutar la misma suite contra una instancia **temporal y descartable**
-MySQL 8.4, exclusivamente en 127.0.0.1:13307, esquema hogarya_s02_test.
-El modo está preparado para root sin contraseña SOLO en esa instancia efímera,
-limitada al equipo local; no usar esa configuración en el servidor habitual.
-
-```powershell
-.\mvnw.cmd test -Dtest=PagoApiTests -Ds02.mysql=true
-```
-
-ADVERTENCIA: este modo usa create-drop y reinicia los datos de pruebas.
-Preparar antes una instancia temporal independiente y el esquema indicado,
-y detenerla al terminar. No apuntarlo al servidor ni al esquema del TP.
-Sin la opción s02.mysql, las pruebas siguen usando H2.
-
-Referencias técnicas usadas: [bloqueos en Spring Data JPA](https://docs.spring.io/spring-data/jpa/reference/4.0/jpa/locking.html),
-[espías de pruebas en Spring](https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-mockitobean.html)
-y [colecciones HAL vacías](https://docs.spring.io/spring-hateoas/docs/current/api/org/springframework/hateoas/server/core/EmbeddedWrappers.html).
+- Suite completa: 70 pruebas aprobadas en H2, sin errores ni fallos; incluye los seis casos de informes.
+- Facturas y Pagos: 46 pruebas aprobadas en MySQL 8.4.13 temporal, incluidos rollback y los tres escenarios concurrentes.
+- Se usó el JDK 25 de STS compilando con release 21, sin cambiar pom.xml.
+- La instancia temporal se apagó al finalizar. No se modificó la base MySQL habitual del TP.
