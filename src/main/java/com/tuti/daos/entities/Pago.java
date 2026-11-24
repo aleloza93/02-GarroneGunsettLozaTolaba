@@ -16,6 +16,7 @@ public class Pago {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Cada pago corresponde a una factura. LAZY evita cargarla hasta que la necesitemos.
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "factura_id", nullable = false)
     private Factura factura;

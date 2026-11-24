@@ -24,6 +24,7 @@ public class FacturaPagoServiceImpl implements FacturaPagoService {
 
     @Override
     public Factura obtenerParaPago(Long id) {
+        // Pagar y anular usan el mismo bloqueo, asi no cambian esta factura al mismo tiempo.
         Factura factura = repository.buscarParaActualizar(id)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe la factura " + id + "."));
         verificarPagable(factura);
@@ -39,6 +40,7 @@ public class FacturaPagoServiceImpl implements FacturaPagoService {
     }
 
     private void verificarPagable(Factura factura) {
+        // S01 muestra VENCIDA segun la fecha, aunque en la base siga como PENDIENTE.
         // VENCIDA tambien se admite por compatibilidad con datos anteriores.
         if (factura.getEstado() != EstadoFactura.PENDIENTE
                 && factura.getEstado() != EstadoFactura.VENCIDA) {

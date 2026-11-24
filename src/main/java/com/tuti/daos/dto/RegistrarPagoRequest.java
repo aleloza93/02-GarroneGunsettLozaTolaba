@@ -8,7 +8,8 @@ import com.tuti.daos.utilidades.MedioPago;
 import jakarta.validation.constraints.*;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-// Los ejemplos ayudan a probar desde Swagger. Las validaciones siguen en el servicio.
+// Aca validamos campos y montos basicos; el servicio revisa las reglas de la factura.
+// Los ejemplos de Schema sirven para probar desde Swagger.
 @Schema(description = "Datos para cancelar una factura completa. No se reciben ID ni estado del pago.")
 public record RegistrarPagoRequest(
         @Schema(description = "ID de una factura pendiente o vencida, sin pago previo.", example = "9102")

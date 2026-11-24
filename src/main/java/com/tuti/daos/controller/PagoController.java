@@ -72,6 +72,7 @@ public class PagoController {
             content = @Content(mediaType = "application/problem+json", schema = @Schema(implementation = ProblemDetail.class)))
     public EntityModel<PagoResponse> consultar(
             @Parameter(description = "ID del pago, no de la factura.", example = "1") @PathVariable Long id) {
+        // Aca buscamos el comprobante del pago; el ID de factura se usa en el filtro del listado.
         return representar(service.consultar(id));
     }
 
@@ -97,7 +98,7 @@ public class PagoController {
     }
 
     private EntityModel<PagoResponse> representar(PagoResponse pago) {
-        // Dejamos listo el enlace a Facturas; el endpoint de destino lo completa Javier en S01.
+        // Con este enlace podemos ir del pago a la factura de S01 sin repetir sus datos.
         String facturaUrl = ServletUriComponentsBuilder.fromCurrentContextPath()
                 .path("/facturas/{id}").buildAndExpand(pago.facturaId()).toUriString();
         return EntityModel.of(pago,

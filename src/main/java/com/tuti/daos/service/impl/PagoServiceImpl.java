@@ -22,6 +22,7 @@ import com.tuti.daos.service.PagoService;
 
 @Service
 @Validated
+// Las consultas solo leen. registrar abre su propia transaccion de escritura.
 @Transactional(readOnly = true)
 public class PagoServiceImpl implements PagoService {
     private final PagoRepository repository;
@@ -39,7 +40,8 @@ public class PagoServiceImpl implements PagoService {
     @Transactional
     public PagoResponse registrar(@NotNull @Valid RegistrarPagoRequest request) {
         // Bloqueamos la factura para que dos solicitudes no la paguen al mismo tiempo.
-        Factura factura = facturas.obtenerParaPago(request.facturaId());        
+        // El puente con Facturas tambien verifica que no este pagada ni anulada.
+        Factura factura = facturas.obtenerParaPago(request.facturaId());
         if (repository.existsByFactura_Id(factura.getId())) {
             throw new ConflictoNegocioException("La factura ya tiene un pago registrado.");
         }
@@ -50,6 +52,7 @@ public class PagoServiceImpl implements PagoService {
         if (fecha.isBefore(factura.getFechaEmision()) || fecha.isAfter(hoy)) {
             throw new DatosInvalidosException("La fecha de pago debe estar entre la emision y hoy.");
         }
+        // No aceptamos pagos parciales: el total tiene que cubrir importe base mas interes.
         // El interes viene en el pedido. compareTo toma 250000 y 250000.00 como el mismo monto.
         if (request.importePagado().compareTo(factura.getImporte().add(request.interes())) != 0) {
             throw new ConflictoNegocioException(
@@ -59,6 +62,7 @@ public class PagoServiceImpl implements PagoService {
         // Mandamos el INSERT a la base, pero todavia no confirmamos la transaccion.
         Pago pago = repository.saveAndFlush(new Pago(factura, fecha, request.medioPago(),
                 request.importePagado(), request.interes()));
+        // Se paga la factura en la misma transaccion, sin cambiar su importe original.
         facturas.marcarPagada(factura);
         return PagoResponse.desde(pago);
     }
@@ -73,6 +77,7 @@ public class PagoServiceImpl implements PagoService {
 
     @Override
     public List<PagoResponse> buscarIdPorFactura(Long facturaId) {
+        // Aunque el nombre diga buscarId, devolvemos los datos completos de cada pago.
         // El filtro es opcional. Si no hay pago para esa factura, devolvemos una lista vacia.
         if (facturaId != null) {
             validarId(facturaId);
